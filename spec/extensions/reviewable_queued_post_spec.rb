@@ -41,6 +41,11 @@ describe CustomWizardReviewableQueuedPost, type: :request do
     ReviewableQueuedPost.find_by(target_created_by: user, status: :pending)
   end
 
+  def require_wizard
+    category.custom_fields["create_topic_wizard"] = "super_mega_fun_wizard"
+    category.save_custom_fields
+  end
+
   def revise(reviewable)
     reviewable.reload.perform(
       moderator,
@@ -137,6 +142,47 @@ describe CustomWizardReviewableQueuedPost, type: :request do
     expect(field_value("step_1_field_2")).to eq("work in progress")
   end
 
+  it "directs ordinary posts to the required wizard before saving a reviewable" do
+    require_wizard
+
+    post "/posts.json",
+         params: {
+           title: "A regular topic title",
+           raw: "regular body " * 5,
+           category: category.id,
+         }
+
+    expect(response.status).to eq(422)
+    expect(response.parsed_body["errors"]).to include(
+      I18n.t(
+        "wizard.error_messages.wizard_required",
+        wizard_url: "#{Discourse.base_url}#{wizard_path}",
+      ),
+    )
+    expect(queued_topic).to be_nil
+  end
+
+  it "does not auto-silence a new user for a fast post rejected by the wizard requirement" do
+    require_wizard
+    new_user = Fabricate(:user, trust_level: TrustLevel[0], refresh_auto_groups: true)
+    manager =
+      NewPostManager.new(
+        new_user,
+        title: "A regular topic title",
+        raw: "regular body " * 5,
+        category: category.id,
+        first_post_checks: true,
+        typing_duration_msecs: 100,
+      )
+
+    result = manager.perform
+
+    expect(result.reason).to eq(:fast_typer)
+    expect(result).not_to be_success
+    expect(result.reviewable).not_to be_persisted
+    expect(new_user.reload).not_to be_silenced
+  end
+
   it "leaves other queued topics to core" do
     reviewable =
       NewPostManager
@@ -197,7 +243,8 @@ describe CustomWizardReviewableQueuedPost, type: :request do
       expect(last_message).to include("#{Discourse.base_url}#{wizard_path}")
     end
 
-    it "approves wizard topics" do
+    it "approves wizard topics in a category that requires the wizard" do
+      require_wizard
       complete_wizard
       reviewable = queued_topic
 

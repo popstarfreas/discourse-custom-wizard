@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 # name: discourse-custom-wizard
 # about: Forms for Discourse. Better onboarding, structured posting, data enrichment, automated actions and much more.
-# version: 2.18.22
+# version: 2.18.23
 # authors: Angus McLeod, Faizaan Gagan, Robert Barrow, Keegan George, Kaitlin Maddever, Marcos Gutierrez
 # url: https://github.com/paviliondev/discourse-custom-wizard
 # contact_emails: development@pavilion.tech
@@ -210,6 +210,21 @@ after_initialize do
   end
 
   DiscourseEvent.trigger(:custom_wizard_ready)
+
+  # Core validates ordinary topics before saving them for review, but runs
+  # before_create_topic only on approval. Wizards use CustomWizard::Action#queue_topic instead.
+  on(:after_validate_topic) do |topic|
+    wizard_id = topic.category&.custom_fields&.[]("create_topic_wizard")
+    next if wizard_id.blank?
+
+    topic.errors.add(
+      :base,
+      I18n.t(
+        "wizard.error_messages.wizard_required",
+        wizard_url: "#{Discourse.base_url}/w/#{wizard_id.dasherize}",
+      ),
+    )
+  end
 
   on(:before_create_topic) do |topic, creator|
     # Restore the custom fields of an approved wizard topic (see CustomWizard::Action#queue_topic)
