@@ -1,0 +1,16 @@
+name: Custom Wizard pinned staging
+
+on:
+  push:
+    branches: [staging/custom-wizard-excon]
+
+permissions:
+  contents: read
+
+jobs:
+  pinned-core:
+    uses: discourse/.github/.github/workflows/discourse-plugin.yml@v1
+    with:
+      core_ref: 7b9048f755923e11959448617f1071372d444c97
+      skip_linting: true
+      skip_annotations: true
